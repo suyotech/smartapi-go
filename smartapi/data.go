@@ -1,6 +1,87 @@
 package smartapi
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
+
+type MarketDataRequest struct {
+	Mode           string              `json:"mode"`
+	ExchangeTokens map[string][]string `json:"exchangeTokens"`
+}
+
+type MarketDataResponse struct {
+	Fetched   []MarketQuote    `json:"fetched"`
+	Unfetched []UnfetchedQuote `json:"unfetched"`
+}
+
+type MarketQuote struct {
+	Exchange      string     `json:"exchange"`
+	TradingSymbol string     `json:"tradingSymbol"`
+	SymbolToken   string     `json:"symbolToken"`
+	LTP           float64    `json:"ltp"`
+	Open          float64    `json:"open"`
+	High          float64    `json:"high"`
+	Low           float64    `json:"low"`
+	Close         float64    `json:"close"`
+	LastTradeQty  int64      `json:"lastTradeQty"`
+	ExchFeedTime  string     `json:"exchFeedTime"`
+	ExchTradeTime string     `json:"exchTradeTime"`
+	NetChange     float64    `json:"netChange"`
+	PercentChange float64    `json:"percentChange"`
+	AvgPrice      float64    `json:"avgPrice"`
+	TradeVolume   int64      `json:"tradeVolume"`
+	OpnInterest   int64      `json:"opnInterest"`
+	LowerCircuit  float64    `json:"lowerCircuit"`
+	UpperCircuit  float64    `json:"upperCircuit"`
+	TotBuyQuan    int64      `json:"totBuyQuan"`
+	TotSellQuan   int64      `json:"totSellQuan"`
+	WeekLow52     float64    `json:"52WeekLow"`
+	WeekHigh52    float64    `json:"52WeekHigh"`
+	Depth         QuoteDepth `json:"depth"`
+}
+
+type QuoteDepth struct {
+	Buy  []QuoteDepthLevel `json:"buy"`
+	Sell []QuoteDepthLevel `json:"sell"`
+}
+
+type QuoteDepthLevel struct {
+	Price    float64 `json:"price"`
+	Quantity int64   `json:"quantity"`
+	Orders   int64   `json:"orders"`
+}
+
+type UnfetchedQuote struct {
+	Exchange    string `json:"exchange"`
+	SymbolToken string `json:"symbolToken"`
+	Message     string `json:"message"`
+	ErrorCode   string `json:"errorCode"`
+}
+
+func (c *Client) GetMarketData(req *MarketDataRequest) (*MarketDataResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("market data request cannot be nil")
+	}
+	switch req.Mode {
+	case QUOTE_MODE_LTP, QUOTE_MODE_OHLC, QUOTE_MODE_FULL:
+	default:
+		return nil, fmt.Errorf("quote mode must be LTP, OHLC, or FULL")
+	}
+	tokenCount := 0
+	for _, tokens := range req.ExchangeTokens {
+		tokenCount += len(tokens)
+	}
+	if tokenCount < 1 || tokenCount > 50 {
+		return nil, fmt.Errorf("market data request must contain between 1 and 50 tokens across all exchanges")
+	}
+
+	var result MarketDataResponse
+	if err := c.doRequest("POST", MARKET_DATA_ENDPOINT, req, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
 
 type CandleDataRequest struct {
 	Exchange    string `json:"exchange"`

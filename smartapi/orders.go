@@ -1,5 +1,71 @@
 package smartapi
 
+import "fmt"
+
+type MarginCalculatorRequest struct {
+	Positions []MarginPosition `json:"positions"`
+}
+
+type MarginPosition struct {
+	Exchange    string  `json:"exchange"`
+	Token       string  `json:"token"`
+	Quantity    int     `json:"qty"`
+	Price       float64 `json:"price"`
+	ProductType string  `json:"productType"`
+	TradeType   string  `json:"tradeType"`
+	OrderType   string  `json:"orderType,omitempty"`
+}
+
+type MarginCalculatorResponse struct {
+	TotalMarginRequired float64          `json:"totalMarginRequired"`
+	MarginComponents    MarginComponents `json:"marginComponents"`
+	MarginBreakup       []MarginBreakup  `json:"marginBreakup"`
+	OptionsBuy          MarginOptionsBuy `json:"optionsBuy"`
+}
+
+type MarginComponents struct {
+	NetPremium        float64 `json:"netPremium"`
+	SpanMargin        float64 `json:"spanMargin"`
+	MarginBenefit     float64 `json:"marginBenefit"`
+	DeliveryMargin    float64 `json:"deliveryMargin"`
+	NonNFOMargin      float64 `json:"nonNFOMargin"`
+	TotOptionsPremium float64 `json:"totOptionsPremium"`
+}
+
+type MarginBreakup struct {
+	Exchange            string  `json:"exchange"`
+	ProductType         string  `json:"productType"`
+	TotalMarginRequired float64 `json:"totalMarginRequired"`
+}
+
+type MarginOptionsBuy struct {
+	TotOptionsPremium float64              `json:"totOptionsPremium"`
+	OptionDetails     []MarginOptionDetail `json:"optionDetails"`
+}
+
+type MarginOptionDetail struct {
+	Exchange      string  `json:"exchange"`
+	ProductType   string  `json:"productType"`
+	Token         string  `json:"token"`
+	LotMultiplier int     `json:"lotMultiplier"`
+	OptionPremium float64 `json:"optionPremium"`
+}
+
+func (c *Client) CalculateMargin(req *MarginCalculatorRequest) (*MarginCalculatorResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("margin calculator request cannot be nil")
+	}
+	if len(req.Positions) < 1 || len(req.Positions) > 50 {
+		return nil, fmt.Errorf("margin calculator request must contain between 1 and 50 positions")
+	}
+
+	var result MarginCalculatorResponse
+	if err := c.doRequest("POST", MARGIN_CALCULATOR_ENDPOINT, req, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 type PlaceOrderResponse struct {
 	Script        string `json:"script"`
 	OrderID       string `json:"orderid"`

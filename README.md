@@ -106,6 +106,8 @@ the API response's `data` field; the outer response wrapper is not returned.
 | `CloseAllPositions()` | `error` | Fetch positions and call `ClosePosition` sequentially |
 | `GetCandleData(req *CandleDataRequest)` | `[]Candle, error` | Read historical OHLC, volume, and optional OI |
 | `GetOptionGreeks(name, expirydate string)` | `[]OptionGreek, error` | Read option Greeks for a name and expiry |
+| `GetMarketData(req *MarketDataRequest)` | `*MarketDataResponse, error` | Read LTP, OHLC, or FULL quotes for up to 50 tokens |
+| `CalculateMargin(req *MarginCalculatorRequest)` | `*MarginCalculatorResponse, error` | Calculate margin for a basket of up to 50 positions |
 | `SetProxy(proxyURL string)` | `error` | Configure this REST client's proxy |
 | `SetDebug(debug bool)` | None | Enable or disable verbose request/response logging |
 
@@ -222,6 +224,70 @@ strings are passed to the broker unchanged; use the relevant instrument expiry.
 Available interval constants are `INTERVAL_1MIN`, `INTERVAL_3MIN`, `INTERVAL_5MIN`,
 `INTERVAL_10MIN`, `INTERVAL_15MIN`, `INTERVAL_30MIN`, `INTERVAL_1HOUR`, and
 `INTERVAL_1DAY`.
+
+### Batch market quotes and margin calculator
+
+```go
+quotes, err := client.GetMarketData(&smartapi.MarketDataRequest{
+	Mode: smartapi.QUOTE_MODE_FULL,
+	ExchangeTokens: map[string][]string{
+		smartapi.EXCHANGE_NSE: {"3045", "11536"},
+	},
+})
+if err != nil {
+	return err
+}
+for _, quote := range quotes.Fetched {
+	fmt.Println(quote.SymbolToken, quote.LTP, quote.Close, quote.PercentChange, quote.TradeVolume)
+}
+for _, missing := range quotes.Unfetched {
+	fmt.Println(missing.Exchange, missing.SymbolToken, missing.ErrorCode, missing.Message)
+}
+
+margin, err := client.CalculateMargin(&smartapi.MarginCalculatorRequest{
+	Positions: []smartapi.MarginPosition{{
+		Exchange:    smartapi.EXCHANGE_NFO,
+		Token:       future.Token,
+		Quantity:    lotSize,
+		Price:       0,
+		ProductType: smartapi.PRODUCT_TYPE_CARRYFORWARD,
+		TradeType:   smartapi.TRANSACTION_TYPE_BUY,
+		OrderType:   smartapi.ORDER_TYPE_MARKET,
+	}},
+})
+if err != nil {
+	return err
+}
+fmt.Println(margin.TotalMarginRequired, margin.MarginComponents)
+```
+
+`GetMarketData` accepts `QUOTE_MODE_LTP`, `QUOTE_MODE_OHLC`, or `QUOTE_MODE_FULL`
+and 1–50 tokens total across the exchange groups. Partial successes return both
+`Fetched` and `Unfetched`; inspect each unfetched token's broker error even when
+the method returns no error. Fields absent in LTP or OHLC mode remain Go zero values.
+
+The [official FULL quote example](https://smartapi.angelone.in/smartapi/forum/topic/3661/new-feature-announcement-enhanced-real-time-market-data-with-our-market-data-api)
+uses strings for `symbolToken`, `tradingSymbol`, `exchange`, `exchFeedTime`, and
+`exchTradeTime`; JSON numbers for `ltp`, `close` (previous close), and
+`percentChange`; and an integer for `tradeVolume`. These decode as Go `string`,
+`float64`, and `int64`, respectively, without `,string` tags. Timestamps retain
+the broker format, such as `21-Jun-2023 10:46:10`.
+
+`CalculateMargin` sends the entire 1–50 position basket in one request and returns
+the broker's total and component breakdown, including optional breakup and option
+details. For a single NFO stock-future lot, resolve `future.Token` and `lotSize`
+from the current instrument master and send one position with `Quantity: lotSize`.
+The wire field is `qty`, measured in units, not lots. `Price` is a JSON number,
+including zero. Camel-case `productType`, `tradeType`, and `orderType` follow the
+[official margin request example](https://smartapi.angelone.in/docs/Orders).
+An empty `OrderType` is omitted so the broker can apply its documented LIMIT default.
+
+Both methods use the existing authenticated REST helper, proxy, headers, and
+response/error handling. Nil requests, invalid quote modes, and empty or oversized
+batches return local errors. Other field validation is left to the broker.
+Batch splitting, retries, and rate limiting are the calling application's
+responsibility. For scanner volume history, use `GetCandleData` with
+`INTERVAL_1DAY` (`ONE_DAY`); calculate rankings in the application.
 
 ## Instrument master
 
